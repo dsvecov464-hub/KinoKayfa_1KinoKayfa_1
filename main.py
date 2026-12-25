@@ -1,6 +1,7 @@
 import os
 import json
 import glob
+import asyncio
 import yt_dlp
 from datetime import date
 from telegram import Update, InlineKeyboardButton, InlineKeyboardMarkup, LabeledPrice
@@ -15,6 +16,28 @@ FREE_LIMIT = 10
 
 PREMIUM_FILE = "premium.json"
 USAGE_FILE = "usage.json"
+
+# --- ОЧЕРЕДЬ: качаем только 1 видео за раз, остальные ждут ---
+download_queue = asyncio.Queue()
+semaphore = asyncio.Semaphore(1)
+
+async def download_worker():
+    while True:
+        update, context, url, is_premium = await download_queue.get()
+        try:
+            async with semaphore:
+                await do_download(update, context, url, is_premium)
+        except Exception as e:
+            print(f"Ошибка в worker: {e}")
+            try:
+                await update.message.reply_text("Не получилось скачать 😔 Попробуй другую ссылку")
+            except Exception:
+                pass
+        finally:
+            download_queue.task_done()
+
+async def post_init(app):
+    asyncio.create_task(download_worker())
 
 # --- АВТО-ОЧИСТКА: удаляет забытые видео ---
 def clean_old_videos():
@@ -129,32 +152,9 @@ async def approve(update: Update, context: ContextTypes.DEFAULT_TYPE):
     except Exception:
         pass
 
-async def download(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    user_id = str(update.message.from_user.id)
-    url = update.message.text.strip()
-    if "http" not in url:
-        await update.message.reply_text("Это не ссылка, кинь ссылку на видео")
-        return
-    if user_id not in get_premium_list():
-        usage = load_json(USAGE_FILE)
-        today = str(date.today())
-        user_data = usage.get(user_id, {"date": today, "count": 0})
-        if user_data.get("date") != today:
-            user_data = {"date": today, "count": 0}
-        count = user_data.get("count", 0)
-        if count >= FREE_LIMIT:
-            keyboard = [[InlineKeyboardButton("💎 Купить безлимит — 300 ₸ / 60 ₽", callback_data="buy_premium")]]
-            await update.message.reply_text(
-                f"У тебя закончились бесплатные видео на сегодня! 😔\n\nТы уже скачал {FREE_LIMIT} из {FREE_LIMIT} на сегодня.\n\nЗавтра будет опять 10 бесплатных! Или купи безлимит навсегда!",
-                reply_markup=InlineKeyboardMarkup(keyboard)
-            )
-            return
-        user_data["count"] = count + 1
-        usage[user_id] = user_data
-        save_json(USAGE_FILE, usage)
-        left = FREE_LIMIT - user_data["count"]
-        await update.message.reply_text(f"Скачиваю... ⏳\nОсталось бесплатных сегодня: {left}")
-    else:
+# --- ЭТО ТО, ЧТО РЕАЛЬНО КАЧАЕТ, вызывается из очереди ---
+async def do_download(update: Update, context: ContextTypes.DEFAULT_TYPE, url: str, is_premium: bool):
+    if is_premium:
         await update.message.reply_text("Скачиваю... ⏳ 💎")
     # чистим мусор перед каждой загрузкой
     clean_old_videos()
@@ -175,7 +175,48 @@ async def download(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if not sent:
         await update.message.reply_text("Не получилось скачать 😔 Попробуй другую ссылку")
 
-app = Application.builder().token(TOKEN).build()
+# --- СЮДА ПОПАДАЕТ ССЫЛКА, СТАВИМ В ОЧЕРЕДЬ ---
+async def download(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    user_id = str(update.message.from_user.id)
+    url = update.message.text.strip()
+    if "http" not in url:
+        await update.message.reply_text("Это не ссылка, кинь ссылку на видео")
+        return
+    is_premium = user_id in get_premium_list()
+    if not is_premium:
+        usage = load_json(USAGE_FILE)
+        today = str(date.today())
+        user_data = usage.get(user_id, {"date": today, "count": 0})
+        if user_data.get("date") != today:
+            user_data = {"date": today, "count": 0}
+        count = user_data.get("count", 0)
+        if count >= FREE_LIMIT:
+            keyboard = [[InlineKeyboardButton("💎 Купить безлимит — 300 ₸ / 60 ₽", callback_data="buy_premium")]]
+            await update.message.reply_text(
+                f"У тебя закончились бесплатные видео на сегодня! 😔\n\nТы уже скачал {FREE_LIMIT} из {FREE_LIMIT} на сегодня.\n\nЗавтра будет опять 10 бесплатных! Или купи безлимит навсегда!",
+                reply_markup=InlineKeyboardMarkup(keyboard)
+            )
+            return
+        user_data["count"] = count + 1
+        usage[user_id] = user_data
+        save_json(USAGE_FILE, usage)
+        left = FREE_LIMIT - user_data["count"]
+        # Ставим в очередь
+        position = download_queue.qsize() + 1
+        if position > 1:
+            await update.message.reply_text(f"⏳ Ты в очереди №{position}. Жди, качаю видео по порядку...\nОсталось бесплатных сегодня: {left}")
+        else:
+            await update.message.reply_text(f"Скачиваю... ⏳\nОсталось бесплатных сегодня: {left}")
+        await download_queue.put((update, context, url, False))
+    else:
+        position = download_queue.qsize() + 1
+        if position > 1:
+            await update.message.reply_text(f"⏳ Ты в очереди №{position}. Жди, качаю видео по порядку... 💎")
+        else:
+            await update.message.reply_text("Скачиваю... ⏳ 💎")
+        await download_queue.put((update, context, url, True))
+
+app = Application.builder().token(TOKEN).post_init(post_init).build()
 app.add_handler(CommandHandler("start", start))
 app.add_handler(CommandHandler("approve", approve))
 app.add_handler(CallbackQueryHandler(button_handler))
