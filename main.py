@@ -6,26 +6,36 @@ from telegram.ext import Application, CommandHandler, MessageHandler, CallbackQu
 
 TOKEN = os.getenv("BOT_TOKEN")
 
-# --- ТВОИ ДАННЫЕ УЖЕ ВСТАВЛЕНЫ ---
 KASPI_NUMBER = "+7705-779-79-25"
 KASPI_NAME = "МАРИНА П."
 ADMIN_ID = 7577402164
-# ----------------------------------
+ADMIN_NICK = "@KinoKayfa_1"
+FREE_LIMIT = 5
 
 PREMIUM_FILE = "premium.json"
+USAGE_FILE = "usage.json"
 
-def load_premium():
-    if os.path.exists(PREMIUM_FILE):
-        with open(PREMIUM_FILE, "r") as f:
+def load_json(path):
+    if os.path.exists(path):
+        with open(path, "r") as f:
             return json.load(f)
-    return []
+    return {}
 
-def save_premium(data):
-    with open(PREMIUM_FILE, "w") as f:
+def save_json(path, data):
+    with open(path, "w") as f:
         json.dump(data, f)
 
-def is_premium(user_id):
-    return str(user_id) in load_premium()
+def get_premium_list():
+    data = load_json(PREMIUM_FILE)
+    if isinstance(data, list):
+        return data
+    return data.get("users", [])
+
+def add_premium(user_id):
+    lst = get_premium_list()
+    if str(user_id) not in lst:
+        lst.append(str(user_id))
+        save_json(PREMIUM_FILE, lst)
 
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
     keyboard = [
@@ -33,7 +43,7 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
         [InlineKeyboardButton("🎬 Скачать видео", callback_data="how_download")]
     ]
     await update.message.reply_text(
-        "Привет! Я КиноКайфа 🎬\n\nКидай ссылку с TikTok / Instagram / YouTube — я скачаю видео\n\nБесплатно — 3 видео в день.\nБезлимит — навсегда!",
+        "Привет! Я КиноКайфа 🎬\n\nКидай ссылку с TikTok / Instagram / YouTube — я скачаю видео\n\n🎁 Бесплатно — 5 видео!\nПотом — безлимит навсегда 💎",
         reply_markup=InlineKeyboardMarkup(keyboard)
     )
 
@@ -48,41 +58,28 @@ async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
         return
 
     if data == "buy_premium":
-        if is_premium(user_id):
+        if str(user_id) in get_premium_list():
             await query.message.reply_text("У тебя уже есть безлимит! 💎 Качай сколько хочешь!")
             return
         keyboard = [
             [InlineKeyboardButton("🇰🇿 Казахстан — 300 ₸ (Kaspi)", callback_data="buy_kz")],
             [InlineKeyboardButton("🇷🇺 Россия — 60 ₽ (Звёзды)", callback_data="buy_ru")]
         ]
-        await query.message.reply_text(
-            "💎 БЕЗЛИМИТ — НАВСЕГДА\n\nВыбери страну:",
-            reply_markup=InlineKeyboardMarkup(keyboard)
-        )
+        await query.message.reply_text("💎 БЕЗЛИМИТ — НАВСЕГДА\n\nВыбери страну:", reply_markup=InlineKeyboardMarkup(keyboard))
         return
 
     if data == "buy_kz":
-        keyboard = [[InlineKeyboardButton("✅ Я оплатил", callback_data="paid_kaspi")]]
+        keyboard = [[InlineKeyboardButton("📩 Отправить чек", url=f"https://t.me/{ADMIN_NICK.replace('@','')}")]]
         await query.message.reply_text(
             f"🇰🇿 Казахстан — 300 тенге\n\n"
             f"1. Переведи 300 ₸ на Kaspi:\n"
             f"📱 Номер: {KASPI_NUMBER}\n"
             f"👤 Имя: {KASPI_NAME}\n\n"
-            f"2. Нажми кнопку «Я оплатил»\n"
-            f"3. Я проверю перевод и включу тебе безлимит в течение 10 минут!",
+            f"2. Нажми «Отправить чек» и скинь мне чек оплаты сюда 👇\n"
+            f"Я проверю и включу тебе безлимит!\n\n"
+            f"Админ: {ADMIN_NICK}",
             reply_markup=InlineKeyboardMarkup(keyboard)
         )
-        return
-
-    if data == "paid_kaspi":
-        await query.message.reply_text("Заявка отправлена! ✅ Проверяю оплату, жди 5-10 минут.")
-        try:
-            await context.bot.send_message(
-                chat_id=ADMIN_ID,
-                text=f"💰 Новая оплата Kaspi!\n\nПользователь: @{query.from_user.username} (ID: {user_id})\nСумма: 300 ₸\n\nЧтобы выдать безлимит, напиши:\n/approve {user_id}"
-            )
-        except Exception:
-            pass
         return
 
     if data == "buy_ru":
@@ -102,10 +99,7 @@ async def precheckout(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
 async def successful_payment(update: Update, context: ContextTypes.DEFAULT_TYPE):
     user_id = update.message.from_user.id
-    premium = load_premium()
-    if str(user_id) not in premium:
-        premium.append(str(user_id))
-        save_premium(premium)
+    add_premium(user_id)
     await update.message.reply_text("Оплата прошла! 🎉\n\nУ тебя теперь БЕЗЛИМИТ навсегда! 💎\nКачай сколько хочешь!")
 
 async def approve(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -115,10 +109,7 @@ async def approve(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await update.message.reply_text("Напиши: /approve ID")
         return
     target_id = context.args[0]
-    premium = load_premium()
-    if target_id not in premium:
-        premium.append(target_id)
-        save_premium(premium)
+    add_premium(target_id)
     await update.message.reply_text(f"Безлимит выдан для {target_id} ✅")
     try:
         await context.bot.send_message(chat_id=int(target_id), text="Готово! 💎 Тебе включён БЕЗЛИМИТ навсегда! Качай сколько хочешь!")
@@ -126,11 +117,27 @@ async def approve(update: Update, context: ContextTypes.DEFAULT_TYPE):
         pass
 
 async def download(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    user_id = str(update.message.from_user.id)
     url = update.message.text.strip()
     if "http" not in url:
         await update.message.reply_text("Это не ссылка, кинь ссылку на видео")
         return
-    await update.message.reply_text("Скачиваю... ⏳")
+    if user_id not in get_premium_list():
+        usage = load_json(USAGE_FILE)
+        count = usage.get(user_id, 0)
+        if count >= FREE_LIMIT:
+            keyboard = [[InlineKeyboardButton("💎 Купить безлимит — 300 ₸ / 60 ₽", callback_data="buy_premium")]]
+            await update.message.reply_text(
+                f"У тебя закончились бесплатные видео! 😔\n\nТы уже скачал {FREE_LIMIT} из {FREE_LIMIT} бесплатных.\n\nЧтобы качать дальше — купи безлимит навсегда!",
+                reply_markup=InlineKeyboardMarkup(keyboard)
+            )
+            return
+        usage[user_id] = count + 1
+        save_json(USAGE_FILE, usage)
+        left = FREE_LIMIT - usage[user_id]
+        await update.message.reply_text(f"Скачиваю... ⏳\nОсталось бесплатных: {left}")
+    else:
+        await update.message.reply_text("Скачиваю... ⏳ 💎")
     ydl_opts = {'format': 'mp4', 'outtmpl': 'video.%(ext)s', 'quiet': True, 'extractor_args': {'youtube': {'player_client': ['android', 'ios']}}, 'noplaylist': True}
     try:
         with yt_dlp.YoutubeDL(ydl_opts) as ydl:
