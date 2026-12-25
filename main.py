@@ -1,5 +1,6 @@
 import os
 import json
+import glob
 import yt_dlp
 from datetime import date
 from telegram import Update, InlineKeyboardButton, InlineKeyboardMarkup, LabeledPrice
@@ -14,6 +15,19 @@ FREE_LIMIT = 10
 
 PREMIUM_FILE = "premium.json"
 USAGE_FILE = "usage.json"
+
+# --- АВТО-ОЧИСТКА: удаляет забытые видео ---
+def clean_old_videos():
+    try:
+        for f in glob.glob("video.*"):
+            try:
+                os.remove(f)
+            except Exception:
+                pass
+    except Exception:
+        pass
+
+clean_old_videos()
 
 def load_json(path):
     if os.path.exists(path):
@@ -142,6 +156,8 @@ async def download(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await update.message.reply_text(f"Скачиваю... ⏳\nОсталось бесплатных сегодня: {left}")
     else:
         await update.message.reply_text("Скачиваю... ⏳ 💎")
+    # чистим мусор перед каждой загрузкой
+    clean_old_videos()
     ydl_opts = {'format': 'mp4', 'outtmpl': 'video.%(ext)s', 'quiet': True, 'extractor_args': {'youtube': {'player_client': ['android', 'ios']}}, 'noplaylist': True}
     try:
         with yt_dlp.YoutubeDL(ydl_opts) as ydl:
