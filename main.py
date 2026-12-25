@@ -7,7 +7,6 @@ from telegram.ext import Application, CommandHandler, MessageHandler, CallbackQu
 
 TOKEN = os.getenv("BOT_TOKEN")
 
-KASPI_NUMBER = "+7705-779-79-25"
 KASPI_NAME = "МАРИНА П."
 ADMIN_ID = 7577402164
 ADMIN_NICK = "@KinoKayfa_1"
@@ -70,14 +69,13 @@ async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
         return
 
     if data == "buy_kz":
-        keyboard = [[InlineKeyboardButton("📩 Отправить чек", url=f"https://t.me/{ADMIN_NICK.replace('@','')}")]]
+        keyboard = [[InlineKeyboardButton("📩 Написать админу", url=f"https://t.me/{ADMIN_NICK.replace('@','')}")]]
         await query.message.reply_text(
             f"🇰🇿 Казахстан — 300 тенге\n\n"
-            f"1. Переведи 300 ₸ на Kaspi:\n"
-            f"📱 Номер: {KASPI_NUMBER}\n"
-            f"👤 Имя: {KASPI_NAME}\n\n"
-            f"2. Нажми «Отправить чек» и скинь мне чек оплаты сюда 👇\n"
-            f"Я проверю и включу тебе безлимит!\n\n"
+            f"1. Нажми «Написать админу»\n"
+            f"2. Напиши «Хочу безлимит»\n"
+            f"3. Админ скинет тебе реквизиты Kaspi\n"
+            f"4. Оплатишь и скинешь чек туда же\n\n"
             f"Админ: {ADMIN_NICK}",
             reply_markup=InlineKeyboardMarkup(keyboard)
         )
