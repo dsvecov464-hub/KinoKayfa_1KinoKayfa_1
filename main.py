@@ -1,6 +1,7 @@
 import os
 import json
 import yt_dlp
+from datetime import date
 from telegram import Update, InlineKeyboardButton, InlineKeyboardMarkup, LabeledPrice
 from telegram.ext import Application, CommandHandler, MessageHandler, CallbackQueryHandler, filters, ContextTypes, PreCheckoutQueryHandler
 
@@ -10,7 +11,7 @@ KASPI_NUMBER = "+7705-779-79-25"
 KASPI_NAME = "МАРИНА П."
 ADMIN_ID = 7577402164
 ADMIN_NICK = "@KinoKayfa_1"
-FREE_LIMIT = 5
+FREE_LIMIT = 10
 
 PREMIUM_FILE = "premium.json"
 USAGE_FILE = "usage.json"
@@ -43,7 +44,7 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
         [InlineKeyboardButton("🎬 Скачать видео", callback_data="how_download")]
     ]
     await update.message.reply_text(
-        "Привет! Я КиноКайфа 🎬\n\nКидай ссылку с TikTok / Instagram / YouTube — я скачаю видео\n\n🎁 Бесплатно — 5 видео!\nПотом — безлимит навсегда 💎",
+        "Привет! Я КиноКайфа 🎬\n\nКидай ссылку с TikTok / Instagram / YouTube — я скачаю видео\n\n🎁 Бесплатно — 10 видео в день!\nПотом — безлимит навсегда 💎",
         reply_markup=InlineKeyboardMarkup(keyboard)
     )
 
@@ -124,18 +125,23 @@ async def download(update: Update, context: ContextTypes.DEFAULT_TYPE):
         return
     if user_id not in get_premium_list():
         usage = load_json(USAGE_FILE)
-        count = usage.get(user_id, 0)
+        today = str(date.today())
+        user_data = usage.get(user_id, {"date": today, "count": 0})
+        if user_data.get("date") != today:
+            user_data = {"date": today, "count": 0}
+        count = user_data.get("count", 0)
         if count >= FREE_LIMIT:
             keyboard = [[InlineKeyboardButton("💎 Купить безлимит — 300 ₸ / 60 ₽", callback_data="buy_premium")]]
             await update.message.reply_text(
-                f"У тебя закончились бесплатные видео! 😔\n\nТы уже скачал {FREE_LIMIT} из {FREE_LIMIT} бесплатных.\n\nЧтобы качать дальше — купи безлимит навсегда!",
+                f"У тебя закончились бесплатные видео на сегодня! 😔\n\nТы уже скачал {FREE_LIMIT} из {FREE_LIMIT} на сегодня.\n\nЗавтра будет опять 10 бесплатных! Или купи безлимит навсегда!",
                 reply_markup=InlineKeyboardMarkup(keyboard)
             )
             return
-        usage[user_id] = count + 1
+        user_data["count"] = count + 1
+        usage[user_id] = user_data
         save_json(USAGE_FILE, usage)
-        left = FREE_LIMIT - usage[user_id]
-        await update.message.reply_text(f"Скачиваю... ⏳\nОсталось бесплатных: {left}")
+        left = FREE_LIMIT - user_data["count"]
+        await update.message.reply_text(f"Скачиваю... ⏳\nОсталось бесплатных сегодня: {left}")
     else:
         await update.message.reply_text("Скачиваю... ⏳ 💎")
     ydl_opts = {'format': 'mp4', 'outtmpl': 'video.%(ext)s', 'quiet': True, 'extractor_args': {'youtube': {'player_client': ['android', 'ios']}}, 'noplaylist': True}
