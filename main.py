@@ -18,12 +18,17 @@ async def download(update: Update, context: ContextTypes.DEFAULT_TYPE):
     try:
         with yt_dlp.YoutubeDL(ydl_opts) as ydl:
             ydl.download([url])
-        for f in os.listdir('.'):
-            if f.startswith('video.'):
-                await update.message.reply_video(video=open(f, 'rb'))
-                os.remove(f)
-                break
-    except Exception as e:
+    except Exception:
+        pass
+    sent = False
+    for f in os.listdir('.'):
+        if f.startswith('video.'):
+            with open(f, 'rb') as video_file:
+                await update.message.reply_video(video=video_file)
+            os.remove(f)
+            sent = True
+            break
+    if not sent:
         await update.message.reply_text("Не получилось скачать 😔 Попробуй другую ссылку")
 
 app = Application.builder().token(TOKEN).build()
