@@ -14,7 +14,7 @@ async def download(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await update.message.reply_text("Это не ссылка, кинь ссылку на видео")
         return
     await update.message.reply_text("Скачиваю... ⏳")
-    ydl_opts = {'format': 'mp4', 'outtmpl': 'video.%(ext)s', 'quiet': True}
+    ydl_opts = {'format': 'mp4', 'outtmpl': 'video.%(ext)s', 'quiet': True, 'extractor_args': {'youtube': {'player_client': ['android', 'ios']}}, 'noplaylist': True}
     try:
         with yt_dlp.YoutubeDL(ydl_opts) as ydl:
             ydl.download([url])
